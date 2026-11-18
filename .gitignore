@@ -1,0 +1,65 @@
+# ==============================================================================
+# Git Ignore - MatrixMultiplicator (CUDA / AdaptiveCpp)
+# ==============================================================================
+
+# --- Katalogi kompilacji i cache CMake ---
+build/
+build_*/
+build_acpp/
+cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+
+# --- Pliki binarne, biblioteki i pliki obiektowe ---
+*.o
+*.obj
+*.so
+*.dylib
+*.dll
+*.a
+*.lib
+*.exe
+*.out
+matrix_mult
+matrix_mult_acpp
+
+# --- Pliki tymczasowe i artefakty kompilatora CUDA / NVCC ---
+*.ptx
+*.cubin
+*.fatbin
+*.d
+*.nvlog
+*.nvvp
+
+# --- Artefakty i cache AdaptiveCpp / hipSYCL ---
+.acpp/
+.adaptivecpp/
+*.acpp-cache/
+
+# --- Pliki pomocnicze kompilacji LaTeX (docs/) ---
+docs/*.aux
+docs/*.log
+docs/*.out
+docs/*.toc
+docs/*.synctex.gz
+docs/*.fls
+docs/*.fdb_latexmk
+docs/*.bbl
+docs/*.blg
+docs/*.nav
+docs/*.snm
+docs/*.vrb
+
+# --- Edytory i IDE ---
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# --- Logi i pliki tymczasowe ---
+*.log
+*.tmp
