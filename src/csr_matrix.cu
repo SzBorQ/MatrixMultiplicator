@@ -54,10 +54,6 @@ CsrMatrix &CsrMatrix::operator=(CsrMatrix &&other) noexcept
     return *this;
 }
 
-// ============================================================================
-// Zarządzanie pamięcią (DO TWOJEJ SAMODZIELNEJ IMPLEMENTACJI)
-// ============================================================================
-
 void CsrMatrix::allocate(int rows, int cols, int nnz, MemorySpace space)
 {
     free();

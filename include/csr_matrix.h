@@ -5,7 +5,7 @@
 #include <cuda_runtime.h>
 
 /**
- * @brief Klasa RAII zarządzająca macierzą rzadką w formacie CSR (int, float).
+ * @brief Klasa RAII zarządzająca macierzą rzadką w formacie CSR (index_t, value_t).
  * Posiada pełną kontrolę nad cyklem życia zaalokowanej pamięci (Host lub Device).
  */
 class CsrMatrix

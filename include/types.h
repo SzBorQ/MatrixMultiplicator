@@ -14,14 +14,6 @@ enum class MemorySpace
     Device
 };
 
-// Formaty macierzy
-enum class MatrixFormat
-{
-    CSR,
-    COO,
-    CSC
-};
-
 // ============================================================================
 // Niemutowalne / lekkie widoki (Views) przekazywane bezpośrednio do kerneli CUDA
 // Są to proste struktury POD (bez destruktorów), bezpieczne do kopiowania by-value.
@@ -34,25 +26,5 @@ struct CsrView
     int nnz = 0;
     const index_t *row_ptr = nullptr;
     const index_t *col_ind = nullptr;
-    const value_t *values = nullptr;
-};
-
-struct CooView
-{
-    int num_rows = 0;
-    int num_cols = 0;
-    int nnz = 0;
-    const index_t *row_ind = nullptr;
-    const index_t *col_ind = nullptr;
-    const value_t *values = nullptr;
-};
-
-struct CscView
-{
-    int num_rows = 0;
-    int num_cols = 0;
-    int nnz = 0;
-    const index_t *col_ptr = nullptr;
-    const index_t *row_ind = nullptr;
     const value_t *values = nullptr;
 };
