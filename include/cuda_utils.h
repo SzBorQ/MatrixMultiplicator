@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <chrono>
 
+// Sprawdza wynik wywołania API CUDA; przy błędzie wypisuje miejsce i kończy program.
 #define CHECK_CUDA(call)                                                    \
     do                                                                      \
     {                                                                       \
@@ -18,6 +19,7 @@
         }                                                                   \
     } while (0)
 
+// Wywoływane po uruchomieniu kernela — wykrywa błędy konfiguracji (np. zły rozmiar siatki).
 #define CHECK_LAST_CUDA_ERROR()                                            \
     do                                                                     \
     {                                                                      \
@@ -31,7 +33,7 @@
         }                                                                  \
     } while (0)
 
-// Pomocnicza klasa do pomiaru czasu wykonania
+// Pomiar czasu na GPU zdarzeniami CUDA: mierzy pracę w strumieniu między start() i stop()
 struct CudaTimer
 {
     cudaEvent_t start_event, stop_event;

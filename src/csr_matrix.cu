@@ -117,7 +117,7 @@ void CsrMatrix::free()
 CsrMatrix CsrMatrix::to(MemorySpace target_space, cudaStream_t stream) const
 {
     CsrMatrix result(num_rows_, num_cols_, nnz_, target_space);
-    if (num_rows_ > 0)
+    if (row_ptr_ != nullptr)
         CHECK_CUDA(cudaMemcpyAsync(result.row_ptr_, row_ptr_, sizeof(index_t) * (num_rows_ + 1), cudaMemcpyDefault, stream));
     if (nnz_ > 0)
     {

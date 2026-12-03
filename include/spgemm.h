@@ -9,11 +9,11 @@
  */
 struct SpgemmTimes
 {
-    double setup_ms = 0.0;    // szacowanie rozmiarów tablic haszujących + podział na paczki
+    double setup_ms = 0.0;    // analiza wierszy C: rozmiary tablic haszujących
     double symbolic_ms = 0.0; // faza symboliczna: nnz każdego wiersza C
     double scan_ms = 0.0;     // prefix-sum → row_ptr oraz nnz(C)
     double alloc_ms = 0.0;    // alokacja macierzy wynikowej
-    double numeric_ms = 0.0;  // faza numeryczna: col_ind i values
+    double numeric_ms = 0.0;  // faza numeryczna: col_ind i values + sortowanie wierszy
 
     double total_ms() const
     {

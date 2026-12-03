@@ -44,6 +44,7 @@ struct Args
     int n = 0;          // dla macierzy z pliku: liczba wierszy A
     std::string input_a;
     std::string input_b;
+    std::string input_x; // wektor x dla SpMV (macierz n x 1); domyślnie losowy
     std::string output;
     std::string print;  // "-" = stdout
     double density = -1.0;
@@ -69,6 +70,7 @@ void print_usage()
         << "  --bandwidth B          szerokość pasma macierzy wstęgowej (|i - j| <= B)\n"
         << "  --input PLIK           wczytaj macierz A z pliku CSR .txt zamiast generować\n"
         << "  --input-b PLIK         macierz B dla SpGEMM (domyślnie B = A)\n"
+        << "  --input-x PLIK         wektor x dla SpMV jako macierz CSR n x 1 (domyślnie losowy)\n"
         << "  --output PLIK          zapisz wynik (C albo y jako macierz n x 1) w formacie CSR .txt\n"
         << "  --print PLIK|-         wypisz wynik czytelnie do pliku lub na stdout (-)\n"
         << "  --impl cpu,gpu,cusparse implementacje (domyślnie wszystkie)\n"
@@ -142,6 +144,8 @@ Args parse_args(int argc, char **argv)
             a.input_a = value;
         else if (flag == "--input-b")
             a.input_b = value;
+        else if (flag == "--input-x")
+            a.input_x = value;
         else if (flag == "--output")
             a.output = value;
         else if (flag == "--print")
@@ -152,6 +156,8 @@ Args parse_args(int argc, char **argv)
 
     if (a.op != "spmv" && a.op != "spgemm")
         throw std::invalid_argument("--op musi być: spmv | spgemm");
+    if (!a.input_x.empty() && a.op != "spmv")
+        throw std::invalid_argument("--input-x wymaga --op spmv");
     if (!a.input_b.empty() && (a.input_a.empty() || a.op != "spgemm"))
         throw std::invalid_argument("--input-b wymaga --op spgemm oraz --input");
     if (!a.input_a.empty())
@@ -245,6 +251,20 @@ std::vector<value_t> random_vector(int n, uint64_t seed)
     return v;
 }
 
+// Wektor zapisany jako macierz CSR n x 1 (brakujące elementy = 0)
+std::vector<value_t> read_vector(const std::string &path, int n)
+{
+    const CsrMatrix v = read_csr_txt(path);
+    if (v.num_cols() != 1 || v.num_rows() != n)
+        throw std::invalid_argument(path + ": wektor x musi mieć wymiar " + std::to_string(n) +
+                                    " x 1");
+    std::vector<value_t> x(n, 0.0);
+    for (int i = 0; i < n; ++i)
+        for (int p = v.row_ptr()[i]; p < v.row_ptr()[i + 1]; ++p)
+            x[i] += v.values()[p];
+    return x;
+}
+
 double vector_error(const std::vector<value_t> &got, const std::vector<value_t> &ref)
 {
     double err = 0.0;
@@ -297,7 +317,9 @@ bool wants_result(const Args &a)
 // Zwraca wektor y (wynik CPU, a bez CPU — pierwszej implementacji GPU)
 std::vector<value_t> bench_spmv(const Args &a, const CsrMatrix &h_A)
 {
-    const std::vector<value_t> x = random_vector(h_A.num_cols(), a.seed + 1000);
+    const std::vector<value_t> x = a.input_x.empty()
+                                       ? random_vector(h_A.num_cols(), a.seed + 1000)
+                                       : read_vector(a.input_x, h_A.num_cols());
     const double flops = 2.0 * a.nnz_a;
     std::vector<value_t> y(h_A.num_rows());
     std::vector<value_t> result;
@@ -457,11 +479,11 @@ CsrMatrix bench_spgemm(const Args &a, const CsrMatrix &h_A, const CsrMatrix &h_B
             sum.alloc_ms += t.alloc_ms;
             sum.numeric_ms += t.numeric_ms;
         }
-        report(a, "gpu", "rozmiary tablic + plan paczek", sum.setup_ms / a.reps);
+        report(a, "gpu", "analiza wierszy", sum.setup_ms / a.reps);
         report(a, "gpu", "faza symboliczna", sum.symbolic_ms / a.reps);
         report(a, "gpu", "prefix-sum (row_ptr, nnz)", sum.scan_ms / a.reps);
         report(a, "gpu", "alokacja C", sum.alloc_ms / a.reps);
-        report(a, "gpu", "faza numeryczna", sum.numeric_ms / a.reps);
+        report(a, "gpu", "faza numeryczna + sortowanie", sum.numeric_ms / a.reps);
         report(a, "gpu", "spgemm (razem)", sum.total_ms() / a.reps, flops, err);
     }
 

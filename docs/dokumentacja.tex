@@ -1,0 +1,316 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[polish]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{hyperref}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{blue!60!black}\bfseries,
+  commentstyle=\color{green!40!black},
+  frame=single,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  literate={ą}{{\k{a}}}1 {ę}{{\k{e}}}1 {ó}{{\'o}}1 {ś}{{\'s}}1 {ł}{{\l{}}}1
+           {ż}{{\.z}}1 {ź}{{\'z}}1 {ć}{{\'c}}1 {ń}{{\'n}}1
+}
+
+\title{MatrixMultiplicator\\[0.3em]\large Mnożenie macierzy rzadkich w formacie CSR na GPU (CUDA)}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section{Cel projektu}
+
+Program wykonuje dwie operacje na macierzach rzadkich zapisanych w formacie CSR:
+\begin{itemize}
+  \item \textbf{SpMV} -- mnożenie macierzy przez wektor: \(y = A x\),
+  \item \textbf{SpGEMM} -- mnożenie dwóch macierzy rzadkich: \(C = A B\).
+\end{itemize}
+Każda operacja ma trzy implementacje: sekwencyjną na CPU, własną na GPU (CUDA)
+oraz z biblioteki cuSPARSE. Program mierzy osobno czas przygotowania danych
+(generowania lub wczytania), kopiowania CPU\(\leftrightarrow\)GPU i poszczególnych etapów
+algorytmu, a opcjonalnie sprawdza zgodność wyników z wersją CPU.
+
+Program przeznaczony jest dla kart NVIDIA o architekturze sm\_60 lub nowszej
+(wymagane \texttt{atomicAdd} dla liczb \texttt{double}); docelowo Tesla T4 (sm\_75).
+
+\section{Format CSR}
+
+Macierz \(m \times n\) o \(\mathit{nnz}\) niezerowych elementach jest zapisana w trzech tablicach:
+\begin{itemize}
+  \item \texttt{values[nnz]} -- wartości niezerowych elementów, wiersz po wierszu,
+  \item \texttt{col\_ind[nnz]} -- numer kolumny każdego elementu,
+  \item \texttt{row\_ptr[m+1]} -- \texttt{row\_ptr[i]} to indeks pierwszego elementu wiersza \(i\);
+        elementy wiersza \(i\) zajmują przedział \texttt{[row\_ptr[i], row\_ptr[i+1])},
+        a \texttt{row\_ptr[m]} \(= \mathit{nnz}\).
+\end{itemize}
+Indeksy są typu \texttt{int} (\texttt{index\_t}), wartości typu \texttt{double} (\texttt{value\_t}).
+Kolumny w każdym wierszu są posortowane rosnąco.
+
+Przykład:
+\[
+A = \begin{pmatrix} 1 & 0 & 2 \\ 0 & 0 & 0 \\ 3 & 4 & 0 \end{pmatrix}
+\quad\Rightarrow\quad
+\begin{aligned}
+\texttt{values}  &= [1,\ 2,\ 3,\ 4] \\
+\texttt{col\_ind} &= [0,\ 2,\ 0,\ 1] \\
+\texttt{row\_ptr} &= [0,\ 2,\ 2,\ 4]
+\end{aligned}
+\]
+
+W kodzie macierz reprezentuje klasa \texttt{CsrMatrix}, która sama zarządza pamięcią
+(na hoście lub na karcie) i potrafi się skopiować między nimi (\texttt{to()}).
+Do kerneli przekazywany jest lekki widok \texttt{CsrView} zawierający tylko wymiary i wskaźniki.
+
+\section{Struktura projektu}
+
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+Plik & Zawartość \\
+\midrule
+\texttt{main.cu} & program: obsługa flag, pomiary, weryfikacja, zapis wyniku \\
+\texttt{types.h} & typy \texttt{index\_t}, \texttt{value\_t}, \texttt{CsrView} \\
+\texttt{csr\_matrix.h/.cu} & klasa \texttt{CsrMatrix} \\
+\texttt{cuda\_utils.h} & sprawdzanie błędów CUDA, timery \\
+\texttt{spmv.h}, \texttt{spmv\_csr.cu} & SpMV na GPU \\
+\texttt{spgemm.h/.cu} & SpGEMM na GPU \\
+\texttt{cpu\_reference.h/.cu} & sekwencyjne SpMV i SpGEMM \\
+\texttt{cusparse\_wrappers.h/.cu} & SpMV i SpGEMM przez cuSPARSE \\
+\texttt{matrix\_generator.h/.cu} & generowanie macierzy losowych i wstęgowych \\
+\texttt{matrix\_io.h/.cu} & odczyt, zapis i czytelne wypisywanie macierzy \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Generowanie danych}
+
+\paragraph{Macierz losowa} \(n \times n\) o gęstości \(d\): w każdym wierszu liczba
+niezer jest losowana z rozkładu dwumianowego \(\mathrm{Bin}(n, d)\), a następnie
+algorytmem Floyda wybierane są różne kolumny. Daje to ten sam rozkład, co losowanie
+każdego elementu osobno z prawdopodobieństwem \(d\), ale w czasie proporcjonalnym do
+liczby niezer, a nie do \(n^2\).
+
+\paragraph{Macierz wstęgowa} \(n \times n\) o szerokości pasma \(b\): niezerowe są
+wszystkie elementy spełniające \(|i - j| \le b\) (dla \(b = 0\) macierz diagonalna).
+
+Wartości są losowane jednostajnie z przedziału \([-1, 1]\); ziarno ustala flaga \texttt{--seed}.
+
+\section{Implementacje CPU}
+
+\paragraph{SpMV} -- dla każdego wiersza \(i\): \(y_i = \sum_{p} \texttt{values}[p] \cdot x[\texttt{col\_ind}[p]]\).
+
+\paragraph{SpGEMM} -- algorytm Gustavsona wiersz po wierszu:
+\[
+C_{i,:} = \sum_{k:\ A_{ik} \neq 0} A_{ik} \cdot B_{k,:}
+\]
+Iloczyny są sumowane w gęstej tablicy długości \(n\); tablica znaczników zapamiętuje,
+które kolumny pojawiły się już w bieżącym wierszu, a na koniec kolumny wiersza są sortowane.
+
+\section{SpMV na GPU}
+
+Kernel przydziela \textbf{jeden warp (32 wątki) na wiersz}:
+\begin{enumerate}
+  \item wątek \(l\) warpa sumuje elementy \(l, l+32, l+64, \dots\) swojego wiersza;
+        sąsiednie wątki czytają sąsiednie elementy \texttt{values} i \texttt{col\_ind},
+        więc odczyty z pamięci są scalane (\emph{coalesced}),
+  \item wektor \(x\) jest czytany przez \texttt{\_\_ldg} (pamięć podręczna tylko do odczytu),
+        bo dostęp do niego jest nieregularny,
+  \item sumy częściowe 32 wątków są redukowane w rejestrach instrukcją
+        \texttt{\_\_shfl\_down\_sync} w 5 krokach (przesunięcia 16, 8, 4, 2, 1);
+        wątek 0 zapisuje wynik \(y_i\).
+\end{enumerate}
+Blok ma 256 wątków (8 warpów), siatka ma \(\lceil m / 8 \rceil\) bloków.
+
+\section{SpGEMM na GPU}
+
+Implementacja opiera się na algorytmie Gustavsona. Główna trudność polega na tym,
+że liczba niezer wiersza \(C\) nie jest znana z góry, więc obliczenie ma dwie fazy:
+symboliczną (policzenie niezer) i numeryczną (obliczenie wartości).
+
+\subsection{Tablica haszująca}
+
+Wiersz \(C\) jest składany w tablicy haszującej o rozmiarze będącym potęgą dwójki,
+z adresowaniem otwartym. Pusty slot ma klucz \(-1\). Kolumna \(j\) trafia najpierw do
+slotu \((j \cdot 2654435761) \bmod \mathit{cap}\); przy kolizji sprawdzany jest kolejny slot.
+Wstawianie jest bezpieczne dla wielu wątków jednocześnie dzięki \texttt{atomicCAS}:
+\begin{lstlisting}[language=C++]
+int slot = (unsigned)key * 2654435761u & (capacity - 1);
+while (true) {
+    index_t prev = atomicCAS(&keys[slot], -1, key);
+    if (prev == -1 || prev == key) { is_new = prev == -1; return slot; }
+    slot = (slot + 1) & (capacity - 1);   // kolizja -> następny slot
+}
+\end{lstlisting}
+Rozmiar tablicy jest co najmniej dwa razy większy od górnego ograniczenia liczby
+niezer wiersza, więc zawsze znajdzie się wolny slot.
+
+\subsection{Etapy}
+
+\begin{enumerate}
+  \item \textbf{Analiza wierszy.} Dla każdego wiersza \(i\) liczone jest górne ograniczenie
+        liczby niezer:
+        \[
+        \mathit{bound}_i = \min(\mathit{products}_i,\ \mathit{span}_i),
+        \qquad
+        \mathit{products}_i = \sum_{k:\ A_{ik}\neq 0} \mathit{nnz}(B_{k,:}),
+        \]
+        gdzie \(\mathit{span}_i\) to liczba kolumn od najmniejszej pierwszej kolumny do
+        największej ostatniej kolumny wśród wierszy \(B_{k,:}\) (wymaga posortowanych
+        kolumn w wierszach \(B\)). Pierwszy składnik to liczba iloczynów, drugi -- zakres
+        kolumn, w którym mogą leżeć wyniki (dla macierzy wstęgowych jest znacznie mniejszy
+        od liczby iloczynów).
+        Z ograniczenia wynika rozmiar tablicy wiersza:
+        \(\mathit{cap}_i\) to najmniejsza potęga dwójki \(\ge \max(32,\ 2\,\mathit{bound}_i)\).
+        Największe ograniczenie (\texttt{thrust::reduce}) wyznacza rozmiar tablic w buforze globalnym.
+  \item \textbf{Faza symboliczna.} Każdy wiersz \(C\) liczy \textbf{jeden warp} (32 wątki):
+        wątki wspólnie przechodzą po elementach \(A_{ik}\) wiersza i po wierszach \(B_{k,:}\)
+        (każdy wątek co 32. element, więc odczyty \(B\) są scalane) i wstawiają
+        kolumny do tablicy. Każda nowo wstawiona kolumna zwiększa licznik wiersza.
+        Tablica leży:
+        \begin{itemize}
+          \item w \textbf{pamięci współdzielonej}, gdy \(\mathit{cap}_i \le 256\)
+                (każdy z 4 warpów bloku ma własną tablicę) -- dotyczy to większości wierszy,
+          \item w \textbf{pamięci globalnej} w przeciwnym razie -- każdy warp ma w buforze
+                własny fragment. Bufor jest ograniczony do 1~GiB, więc przy dużych tablicach
+                uruchamianych jest mniej warpów, a każdy liczy kolejno kilka wierszy
+                (wiersz, wiersz \(+\) liczba warpów, \dots).
+        \end{itemize}
+  \item \textbf{Prefix-sum.} Sumy prefiksowe liczników (\texttt{thrust::exclusive\_scan})
+        dają \texttt{row\_ptr} macierzy \(C\); ostatni element to \(\mathit{nnz}(C)\).
+  \item \textbf{Alokacja} tablic \texttt{col\_ind} i \texttt{values} macierzy \(C\).
+  \item \textbf{Faza numeryczna.} Ten sam przebieg co w fazie symbolicznej, ale obok kluczy
+        tablica przechowuje sumy: \(A_{ik} B_{kj}\) jest dodawane do slotu kolumny \(j\)
+        przez \texttt{atomicAdd}. Następnie niepuste sloty są zapisywane do \(C\) od pozycji
+        \texttt{row\_ptr[i]} (pozycję w wierszu przydziela atomowy licznik). Na końcu
+        kolumny we wszystkich wierszach są sortowane jednym wywołaniem
+        \texttt{cub::DeviceSegmentedSort::SortPairs}.
+\end{enumerate}
+
+Obie fazy wykonuje ten sam kernel \texttt{spgemm\_warp\_kernel} z parametrem szablonu
+\texttt{NUMERIC}; wątki warpa synchronizuje \texttt{\_\_syncwarp}.
+
+\section{cuSPARSE}
+
+Do porównania użyto ogólnego API cuSPARSE:
+\begin{itemize}
+  \item SpMV: \texttt{cusparseSpMV} (\(\alpha = 1\), \(\beta = 0\)); osobno mierzone jest
+        tworzenie deskryptorów i bufora oraz samo mnożenie,
+  \item SpGEMM: \texttt{cusparseSpGEMM\_workEstimation}, \texttt{cusparseSpGEMM\_compute},
+        alokacja \(C\) i \texttt{cusparseSpGEMM\_copy}; każdy etap mierzony osobno.
+\end{itemize}
+
+\section{Pomiary i weryfikacja}
+
+Czasy operacji na GPU są mierzone zdarzeniami CUDA (\texttt{cudaEvent}), na CPU
+zegarem \texttt{std::chrono}. Kontekst CUDA jest inicjalizowany przed pomiarami,
+a pierwsze wywołanie każdej implementacji GPU służy jako rozgrzewka (i dostarcza wynik
+do weryfikacji). Podawany czas to średnia z \texttt{--reps} powtórzeń. Wydajność liczona jest jako
+\[
+\text{GFLOP/s} = \frac{\mathit{flops}}{t\,[\text{ms}] \cdot 10^6},
+\qquad
+\mathit{flops} = \begin{cases}
+2\,\mathit{nnz}(A) & \text{dla SpMV},\\
+2 \cdot \text{liczba iloczynów } A_{ik} B_{kj} & \text{dla SpGEMM}.
+\end{cases}
+\]
+
+Mierzone osobno są:
+\begin{itemize}
+  \item generowanie lub wczytanie danych,
+  \item kopiowanie danych na kartę (H2D) i wyniku z karty (D2H),
+  \item SpMV: samo mnożenie (oraz przygotowanie dla cuSPARSE),
+  \item SpGEMM: analiza wierszy, faza symboliczna, prefix-sum, alokacja \(C\),
+        faza numeryczna z sortowaniem oraz czas całkowity.
+\end{itemize}
+
+Z flagą \texttt{--verify} wynik każdej implementacji jest porównywany z wynikiem CPU.
+Błąd to największy błąd względny
+\(\max |w - w_\text{ref}| / \max(1, |w_\text{ref}|)\); wynik jest uznawany za poprawny,
+gdy błąd \(\le 10^{-9}\). Dla SpGEMM najpierw sprawdzana jest zgodność struktury
+(\texttt{row\_ptr} i zbiory kolumn w wierszach).
+
+\section{Kompilacja i uruchomienie}
+
+\begin{lstlisting}[language=bash]
+mkdir -p build && cd build
+cmake ..            # domyślnie architektury sm_75, sm_80, sm_86
+cmake --build . -j
+./matrix_mult --help
+\end{lstlisting}
+
+Jedno uruchomienie programu oblicza jeden przypadek wybrany flagami:
+
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+Flaga & Znaczenie \\
+\midrule
+\texttt{--op spmv|spgemm} & operacja \\
+\texttt{--matrix random|banded} & macierz losowa lub wstęgowa \\
+\texttt{--n N} & rozmiar macierzy \(N \times N\) \\
+\texttt{--density D} & gęstość macierzy losowej, \(0 < D \le 1\) \\
+\texttt{--bandwidth B} & szerokość pasma macierzy wstęgowej \\
+\texttt{--input A.txt} & wczytanie \(A\) z pliku zamiast generowania \\
+\texttt{--input-b B.txt} & macierz \(B\) dla SpGEMM (domyślnie \(B = A\)) \\
+\texttt{--input-x x.txt} & wektor \(x\) dla SpMV (domyślnie losowy) \\
+\texttt{--impl cpu,gpu,cusparse} & wybrane implementacje (domyślnie wszystkie) \\
+\texttt{--reps R} & liczba powtórzeń pomiaru (domyślnie 10) \\
+\texttt{--verify} & porównanie wyników z CPU \\
+\texttt{--seed S} & ziarno generatora (domyślnie 42) \\
+\texttt{--output PLIK} & zapis wyniku w formacie CSR \\
+\texttt{--print PLIK|-} & czytelne wypisanie wyniku (\texttt{-} = na ekran) \\
+\texttt{--csv PLIK} & dopisanie wyników do pliku CSV \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Przy generowanych danych dla SpGEMM macierz \(B\) jest generowana z tymi samymi
+parametrami co \(A\), ale z innym ziarnem.
+
+Przykłady:
+\begin{lstlisting}[language=bash]
+./matrix_mult --op spmv --matrix random --n 1000000 --density 0.00001 --verify
+./matrix_mult --op spmv --matrix banded --n 1000000 --bandwidth 4 --impl gpu,cusparse
+./matrix_mult --op spgemm --matrix random --n 4096 --density 0.005 --verify --csv wyniki.csv
+./matrix_mult --op spgemm --input A.txt --input-b B.txt --output C.txt --print -
+\end{lstlisting}
+
+\subsection{Format pliku}
+
+Plik tekstowy z macierzą CSR ma cztery linie:
+\begin{lstlisting}
+<liczba wierszy> <liczba kolumn>
+<values>
+<row_ptr>
+<col_ind>
+\end{lstlisting}
+Dla przykładowej macierzy \(A\) z rozdziału 2:
+\begin{lstlisting}
+3 3
+1 2 3 4
+0 2 2 4
+0 2 0 1
+\end{lstlisting}
+Wektor (wejście \(x\) dla SpMV i wynik \(y\)) zapisywany jest jako macierz \(n \times 1\).
+Przy odczycie sprawdzana jest poprawność pliku (wymiary, monotoniczność \texttt{row\_ptr},
+zakres kolumn), a kolumny w wierszach są sortowane.
+
+\subsection{Wyjście programu}
+
+Każdy pomiar to jedna linia z nazwą implementacji, etapem, czasem w ms, wydajnością
+w GFLOP/s (dla mnożenia) i błędem (z \texttt{--verify}). Z flagą \texttt{--csv}
+te same dane są dopisywane do pliku CSV z kolumnami:
+\texttt{operation, matrix, n, density, bandwidth, nnz\_A, implementation, stage, time\_ms, gflops, error}.
+
+\end{document}

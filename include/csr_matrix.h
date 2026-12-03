@@ -7,6 +7,10 @@
 /**
  * @brief Klasa RAII zarządzająca macierzą rzadką w formacie CSR (index_t, value_t).
  * Posiada pełną kontrolę nad cyklem życia zaalokowanej pamięci (Host lub Device).
+ *
+ *   row_ptr[num_rows + 1]  początek każdego wiersza w col_ind / values (row_ptr[num_rows] = nnz)
+ *   col_ind[nnz]           indeks kolumny każdego niezera (w wierszu rosnąco)
+ *   values[nnz]            wartości niezer
  */
 class CsrMatrix
 {
@@ -36,11 +40,11 @@ public:
     CsrMatrix(const CsrMatrix &) = delete;
     CsrMatrix &operator=(const CsrMatrix &) = delete;
 
-    // 5. Metody zarządzania pamięcią (do Twojej samodzielnej implementacji)
+    // 5. Zarządzanie pamięcią
     void allocate(int rows, int cols, int nnz, MemorySpace space);
     void free();
 
-    // Kopiowanie między pamięcią Host a Device
+    // Głęboka kopia do wskazanej pamięci (Host ↔ Device, także Device → Device)
     CsrMatrix to(MemorySpace target_space, cudaStream_t stream = 0) const;
 
     // 6. Gettery
