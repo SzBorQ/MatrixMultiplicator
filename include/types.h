@@ -3,11 +3,11 @@
 #include <cstdint>
 #include <iostream>
 
-// Konkretne typy indeksów i danych
+// Index and value types
 using index_t = int;
 using value_t = double;
 
-// Przestrzeń adresowa, w której zaalokowane są dane macierzy
+// Memory space in which matrix data is allocated
 enum class MemorySpace
 {
     Host,
@@ -15,8 +15,8 @@ enum class MemorySpace
 };
 
 // ============================================================================
-// Niemutowalne / lekkie widoki (Views) przekazywane bezpośrednio do kerneli CUDA
-// Są to proste struktury POD (bez destruktorów), bezpieczne do kopiowania by-value.
+// Lightweight read-only views passed directly to CUDA kernels.
+// Plain POD structs (no destructors), safe to pass by value.
 // ============================================================================
 
 struct CsrView

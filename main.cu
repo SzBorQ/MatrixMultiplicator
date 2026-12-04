@@ -1,13 +1,13 @@
 // ============================================================================
-// matrix_mult — jedno obliczenie wybrane flagami:
-//   generowanie / wczytanie macierzy → wybrane implementacje → czasy (+ błąd)
-//   → opcjonalnie zapis i wypisanie wyniku.
+// matrix_mult — a single computation selected by command-line flags:
+//   generate / load matrices -> selected implementations -> timings (+ error)
+//   -> optionally save and print the result.
 //
 //   SpMV:   y = A * x
 //   SpGEMM: C = A * B
-//   Wszystkie macierze w formacie CSR.
+//   All matrices are stored in CSR format.
 //
-// Implementacje: cpu (sekwencyjnie), gpu (własne kernele), cusparse.
+// Implementations: cpu (sequential), gpu (custom kernels), cusparse.
 // ============================================================================
 
 #include "cpu_reference.h"
@@ -34,17 +34,17 @@
 namespace
 {
 
-// Błąd mieszany |got - ref| / max(1, |ref|); różnice wynikają tylko z kolejności sumowania
+// Mixed error |got - ref| / max(1, |ref|); differences come only from summation order
 constexpr double TOLERANCE = 1e-9;
 
 struct Args
 {
     std::string op;     // spmv | spgemm
-    std::string matrix; // random | banded | file (wczytana z --input)
-    int n = 0;          // dla macierzy z pliku: liczba wierszy A
+    std::string matrix; // random | banded | file (loaded via --input)
+    int n = 0;          // for a matrix from file: number of rows of A
     std::string input_a;
     std::string input_b;
-    std::string input_x; // wektor x dla SpMV (macierz n x 1); domyślnie losowy
+    std::string input_x; // x vector for SpMV (n x 1 matrix); random by default
     std::string output;
     std::string print;  // "-" = stdout
     double density = -1.0;
@@ -54,38 +54,38 @@ struct Args
     uint64_t seed = 42;
     bool verify = false;
     std::string csv;
-    long long nnz_a = 0; // uzupełniane po wygenerowaniu macierzy
+    long long nnz_a = 0; // filled in once the matrix is created
 };
 
 void print_usage()
 {
     std::cout
-        << "Użycie:\n"
+        << "Usage:\n"
         << "  matrix_mult --op spmv|spgemm --matrix random|banded --n N\n"
-        << "              (--density D | --bandwidth B) [opcje]\n"
-        << "  matrix_mult --op spmv|spgemm --input A.txt [--input-b B.txt] [opcje]\n\n"
-        << "  --op spmv|spgemm       operacja (wszystko w formacie CSR)\n"
-        << "  --matrix random|banded macierz losowa lub wstęgowa, rozmiar N x N\n"
-        << "  --density D            gęstość macierzy losowej, 0 < D <= 1\n"
-        << "  --bandwidth B          szerokość pasma macierzy wstęgowej (|i - j| <= B)\n"
-        << "  --input PLIK           wczytaj macierz A z pliku CSR .txt zamiast generować\n"
-        << "  --input-b PLIK         macierz B dla SpGEMM (domyślnie B = A)\n"
-        << "  --input-x PLIK         wektor x dla SpMV jako macierz CSR n x 1 (domyślnie losowy)\n"
-        << "  --output PLIK          zapisz wynik (C albo y jako macierz n x 1) w formacie CSR .txt\n"
-        << "  --print PLIK|-         wypisz wynik czytelnie do pliku lub na stdout (-)\n"
-        << "  --impl cpu,gpu,cusparse implementacje (domyślnie wszystkie)\n"
-        << "  --reps R               liczba powtórzeń pomiaru (domyślnie 10)\n"
-        << "  --verify               sprawdź poprawność względem CPU\n"
-        << "  --seed S               ziarno generatora (domyślnie 42)\n"
-        << "  --csv PLIK             dopisz wyniki do pliku CSV\n\n"
-        << "Przykłady:\n"
+        << "              (--density D | --bandwidth B) [options]\n"
+        << "  matrix_mult --op spmv|spgemm --input A.txt [--input-b B.txt] [options]\n\n"
+        << "  --op spmv|spgemm       operation (everything in CSR format)\n"
+        << "  --matrix random|banded random or banded matrix of size N x N\n"
+        << "  --density D            density of the random matrix, 0 < D <= 1\n"
+        << "  --bandwidth B          bandwidth of the banded matrix (|i - j| <= B)\n"
+        << "  --input FILE           load matrix A from a CSR .txt file instead of generating it\n"
+        << "  --input-b FILE         matrix B for SpGEMM (default: B = A)\n"
+        << "  --input-x FILE         x vector for SpMV as an n x 1 CSR matrix (default: random)\n"
+        << "  --output FILE          save the result (C, or y as an n x 1 matrix) as CSR .txt\n"
+        << "  --print FILE|-         pretty-print the result to a file or stdout (-)\n"
+        << "  --impl cpu,gpu,cusparse implementations to run (default: all)\n"
+        << "  --reps R               number of timed repetitions (default: 10)\n"
+        << "  --verify               check results against the CPU reference\n"
+        << "  --seed S               random generator seed (default: 42)\n"
+        << "  --csv FILE             append results to a CSV file\n\n"
+        << "Examples:\n"
         << "  matrix_mult --op spmv --matrix random --n 50000 --density 0.001 --verify\n"
         << "  matrix_mult --op spmv --matrix banded --n 500000 --bandwidth 4 --impl gpu,cusparse\n"
         << "  matrix_mult --op spgemm --matrix random --n 4096 --density 0.005 --verify\n"
         << "  matrix_mult --op spgemm --input A.txt --input-b B.txt --impl gpu --output C.txt "
            "--print -\n\n"
-        << "Format pliku CSR .txt:\n"
-        << "  <liczba wierszy> <liczba kolumn>\n"
+        << "CSR .txt file format:\n"
+        << "  <rows> <cols>\n"
         << "  <values>\n"
         << "  <row_ptr>\n"
         << "  <col_ind>\n";
@@ -119,7 +119,7 @@ Args parse_args(int argc, char **argv)
             continue;
         }
         if (i + 1 >= argc)
-            throw std::invalid_argument("Brak wartości dla " + flag);
+            throw std::invalid_argument("Missing value for " + flag);
         const std::string value = argv[++i];
 
         if (flag == "--op")
@@ -151,45 +151,45 @@ Args parse_args(int argc, char **argv)
         else if (flag == "--print")
             a.print = value;
         else
-            throw std::invalid_argument("Nieznana opcja: " + flag);
+            throw std::invalid_argument("Unknown option: " + flag);
     }
 
     if (a.op != "spmv" && a.op != "spgemm")
-        throw std::invalid_argument("--op musi być: spmv | spgemm");
+        throw std::invalid_argument("--op must be: spmv | spgemm");
     if (!a.input_x.empty() && a.op != "spmv")
-        throw std::invalid_argument("--input-x wymaga --op spmv");
+        throw std::invalid_argument("--input-x requires --op spmv");
     if (!a.input_b.empty() && (a.input_a.empty() || a.op != "spgemm"))
-        throw std::invalid_argument("--input-b wymaga --op spgemm oraz --input");
+        throw std::invalid_argument("--input-b requires --op spgemm and --input");
     if (!a.input_a.empty())
     {
         if (!a.matrix.empty() || a.n != 0 || a.density >= 0.0 || a.bandwidth >= 0)
             throw std::invalid_argument(
-                "--input wyklucza --matrix, --n, --density i --bandwidth");
+                "--input cannot be combined with --matrix, --n, --density or --bandwidth");
         a.matrix = "file";
     }
     else
     {
         if (a.matrix != "random" && a.matrix != "banded")
-            throw std::invalid_argument("--matrix musi być: random | banded (albo --input)");
+            throw std::invalid_argument("--matrix must be: random | banded (or use --input)");
         if (a.n <= 0)
-            throw std::invalid_argument("--n musi być dodatnie");
+            throw std::invalid_argument("--n must be positive");
         if (a.matrix == "random" && !(a.density > 0.0 && a.density <= 1.0))
-            throw std::invalid_argument("macierz losowa wymaga --density z przedziału (0, 1]");
+            throw std::invalid_argument("random matrix requires --density in (0, 1]");
         if (a.matrix == "banded" && a.bandwidth < 0)
-            throw std::invalid_argument("macierz wstęgowa wymaga --bandwidth >= 0");
+            throw std::invalid_argument("banded matrix requires --bandwidth >= 0");
     }
     if (a.reps <= 0)
-        throw std::invalid_argument("--reps musi być dodatnie");
+        throw std::invalid_argument("--reps must be positive");
 
     if (a.impls.empty())
-        throw std::invalid_argument("--impl wymaga co najmniej jednej implementacji");
+        throw std::invalid_argument("--impl requires at least one implementation");
     for (const std::string &impl : a.impls)
         if (impl != "cpu" && impl != "gpu" && impl != "cusparse")
-            throw std::invalid_argument("Nieznana implementacja: " + impl);
+            throw std::invalid_argument("Unknown implementation: " + impl);
     return a;
 }
 
-// Jedna linia wyniku: na ekran i (opcjonalnie) do CSV. flops <= 0 / err < 0 → brak wartości.
+// One result line: to stdout and (optionally) to CSV. flops <= 0 / err < 0 -> no value.
 void report(const Args &a, const std::string &impl,
             const std::string &stage, double ms, double flops = 0.0, double err = -1.0)
 {
@@ -200,12 +200,12 @@ void report(const Args &a, const std::string &impl,
         std::cout << std::setw(10) << std::setprecision(2) << flops / (ms * 1e6) << " GFLOP/s";
     if (err >= 0.0)
     {
-        std::cout << "   błąd ";
+        std::cout << "   error ";
         if (std::isinf(err))
-            std::cout << "inna struktura";
+            std::cout << "structure mismatch";
         else
             std::cout << std::scientific << std::setprecision(1) << err << std::fixed;
-        std::cout << (err <= TOLERANCE ? " OK" : " BŁĄD");
+        std::cout << (err <= TOLERANCE ? " OK" : " FAIL");
     }
     std::cout << "\n";
 
@@ -251,12 +251,12 @@ std::vector<value_t> random_vector(int n, uint64_t seed)
     return v;
 }
 
-// Wektor zapisany jako macierz CSR n x 1 (brakujące elementy = 0)
+// Vector stored as an n x 1 CSR matrix (missing entries = 0)
 std::vector<value_t> read_vector(const std::string &path, int n)
 {
     const CsrMatrix v = read_csr_txt(path);
     if (v.num_cols() != 1 || v.num_rows() != n)
-        throw std::invalid_argument(path + ": wektor x musi mieć wymiar " + std::to_string(n) +
+        throw std::invalid_argument(path + ": vector x must have dimension " + std::to_string(n) +
                                     " x 1");
     std::vector<value_t> x(n, 0.0);
     for (int i = 0; i < n; ++i)
@@ -273,8 +273,8 @@ double vector_error(const std::vector<value_t> &got, const std::vector<value_t> 
     return err;
 }
 
-// Porównanie macierzy CSR na hoście (kolejność w wierszu bez znaczenia);
-// +inf przy niezgodnej strukturze.
+// Compares host CSR matrices (order within a row does not matter);
+// returns +inf on structural mismatch.
 double csr_error(const CsrMatrix &got, const CsrMatrix &ref)
 {
     const double MISMATCH = std::numeric_limits<double>::infinity();
@@ -314,7 +314,7 @@ bool wants_result(const Args &a)
     return !a.output.empty() || !a.print.empty();
 }
 
-// Zwraca wektor y (wynik CPU, a bez CPU — pierwszej implementacji GPU)
+// Returns vector y (the CPU result, or the first GPU implementation's if CPU was not run)
 std::vector<value_t> bench_spmv(const Args &a, const CsrMatrix &h_A)
 {
     const std::vector<value_t> x = a.input_x.empty()
@@ -348,7 +348,7 @@ std::vector<value_t> bench_spmv(const Args &a, const CsrMatrix &h_A)
     if (!has(a.impls, "gpu") && !has(a.impls, "cusparse"))
         return result;
 
-    CHECK_CUDA(cudaFree(nullptr)); // inicjalizacja kontekstu CUDA poza pomiarami
+    CHECK_CUDA(cudaFree(nullptr)); // initialize the CUDA context outside of timed regions
 
     const size_t y_bytes = y.size() * sizeof(value_t);
     CudaTimer ct;
@@ -359,16 +359,16 @@ std::vector<value_t> bench_spmv(const Args &a, const CsrMatrix &h_A)
     CHECK_CUDA(cudaMalloc(&d_x, x.size() * sizeof(value_t)));
     CHECK_CUDA(cudaMalloc(&d_y, y_bytes));
     CHECK_CUDA(cudaMemcpy(d_x, x.data(), x.size() * sizeof(value_t), cudaMemcpyHostToDevice));
-    report(a, "gpu", "kopiowanie H2D A + x", ct.stop());
+    report(a, "gpu", "copy H2D A + x", ct.stop());
 
-    // --- GPU: własny kernel ---
+    // --- GPU: custom kernel ---
     if (has(a.impls, "gpu"))
     {
-        // Pierwsze wywołanie: rozgrzewka + wynik do weryfikacji
+        // First call: warm-up + result for verification
         spmv_csr(d_A, d_x, d_y);
         ct.start();
         CHECK_CUDA(cudaMemcpy(y.data(), d_y, y_bytes, cudaMemcpyDeviceToHost));
-        report(a, "gpu", "kopiowanie D2H y", ct.stop());
+        report(a, "gpu", "copy D2H y", ct.stop());
 
         double total = 0.0;
         for (int r = 0; r < a.reps; ++r)
@@ -398,7 +398,7 @@ std::vector<value_t> bench_spmv(const Args &a, const CsrMatrix &h_A)
             setup += t.setup_ms;
             compute += t.spmv_ms;
         }
-        report(a, "cusparse", "przygotowanie (deskryptory, bufor)", setup / a.reps);
+        report(a, "cusparse", "setup (descriptors, buffer)", setup / a.reps);
         report(a, "cusparse", "spmv", compute / a.reps, flops,
                a.verify ? vector_error(y, ref) : -1.0);
         if (result.empty())
@@ -414,7 +414,7 @@ std::vector<value_t> bench_spmv(const Args &a, const CsrMatrix &h_A)
 // ----------------------------------------------------------------------------
 // SpGEMM (CSR)
 // ----------------------------------------------------------------------------
-// Zwraca macierz C na hoście (wynik CPU, a bez CPU — pierwszej implementacji GPU)
+// Returns matrix C on the host (the CPU result, or the first GPU implementation's if CPU was not run)
 CsrMatrix bench_spgemm(const Args &a, const CsrMatrix &h_A, const CsrMatrix &h_B)
 {
     long long products = 0;
@@ -424,15 +424,15 @@ CsrMatrix bench_spgemm(const Args &a, const CsrMatrix &h_A, const CsrMatrix &h_B
         products += h_B.row_ptr()[k + 1] - h_B.row_ptr()[k];
     }
     const double flops = 2.0 * static_cast<double>(products);
-    std::cout << "  liczba iloczynów a_ik * b_kj: " << products << "\n";
+    std::cout << "  products a_ik * b_kj: " << products << "\n";
 
-    // --- CPU (jeden przebieg); wynik służy też do weryfikacji ---
+    // --- CPU (single run); the result also serves as the verification reference ---
     CsrMatrix ref;
     if (has(a.impls, "cpu"))
     {
         HostTimer t;
         ref = spgemm_csr_cpu(h_A, h_B);
-        report(a, "cpu", "spgemm (1 przebieg)", t.stop_ms(), flops);
+        report(a, "cpu", "spgemm (1 run)", t.stop_ms(), flops);
     }
     else if (a.verify)
     {
@@ -444,25 +444,25 @@ CsrMatrix bench_spgemm(const Args &a, const CsrMatrix &h_A, const CsrMatrix &h_B
     if (!has(a.impls, "gpu") && !has(a.impls, "cusparse"))
         return ref;
 
-    CsrMatrix result; // wynik GPU, używany gdy nie uruchomiono CPU
+    CsrMatrix result; // GPU result, used when CPU was not run
 
-    CHECK_CUDA(cudaFree(nullptr)); // inicjalizacja kontekstu CUDA poza pomiarami
+    CHECK_CUDA(cudaFree(nullptr)); // initialize the CUDA context outside of timed regions
     CudaTimer ct;
     ct.start();
     const CsrMatrix d_A = h_A.to(MemorySpace::Device);
     const CsrMatrix d_B = h_B.to(MemorySpace::Device);
-    report(a, "gpu", "kopiowanie H2D A + B", ct.stop());
+    report(a, "gpu", "copy H2D A + B", ct.stop());
 
-    // --- Własna implementacja ---
+    // --- Custom implementation ---
     if (has(a.impls, "gpu"))
     {
         double err = -1.0;
         {
-            // Pierwsze wywołanie: rozgrzewka + wynik do weryfikacji
+            // First call: warm-up + result for verification
             const CsrMatrix d_C = spgemm_csr(d_A, d_B);
             ct.start();
             CsrMatrix h_C = d_C.to(MemorySpace::Host);
-            report(a, "gpu", "kopiowanie D2H C", ct.stop());
+            report(a, "gpu", "copy D2H C", ct.stop());
             if (a.verify)
                 err = csr_error(h_C, ref);
             result = std::move(h_C);
@@ -479,12 +479,12 @@ CsrMatrix bench_spgemm(const Args &a, const CsrMatrix &h_A, const CsrMatrix &h_B
             sum.alloc_ms += t.alloc_ms;
             sum.numeric_ms += t.numeric_ms;
         }
-        report(a, "gpu", "analiza wierszy", sum.setup_ms / a.reps);
-        report(a, "gpu", "faza symboliczna", sum.symbolic_ms / a.reps);
-        report(a, "gpu", "prefix-sum (row_ptr, nnz)", sum.scan_ms / a.reps);
-        report(a, "gpu", "alokacja C", sum.alloc_ms / a.reps);
-        report(a, "gpu", "faza numeryczna + sortowanie", sum.numeric_ms / a.reps);
-        report(a, "gpu", "spgemm (razem)", sum.total_ms() / a.reps, flops, err);
+        report(a, "gpu", "row analysis", sum.setup_ms / a.reps);
+        report(a, "gpu", "symbolic phase", sum.symbolic_ms / a.reps);
+        report(a, "gpu", "prefix sum (row_ptr, nnz)", sum.scan_ms / a.reps);
+        report(a, "gpu", "allocate C", sum.alloc_ms / a.reps);
+        report(a, "gpu", "numeric phase + sorting", sum.numeric_ms / a.reps);
+        report(a, "gpu", "spgemm (total)", sum.total_ms() / a.reps, flops, err);
     }
 
     // --- cuSPARSE ---
@@ -516,11 +516,11 @@ CsrMatrix bench_spgemm(const Args &a, const CsrMatrix &h_A, const CsrMatrix &h_B
             sum.compute_ms += t.compute_ms;
             sum.copy_ms += t.copy_ms;
         }
-        report(a, "cusparse", "deskryptory", sum.setup_ms / a.reps);
+        report(a, "cusparse", "descriptors", sum.setup_ms / a.reps);
         report(a, "cusparse", "workEstimation", sum.work_estimation_ms / a.reps);
         report(a, "cusparse", "compute", sum.compute_ms / a.reps);
-        report(a, "cusparse", "alokacja C + copy", sum.copy_ms / a.reps);
-        report(a, "cusparse", "spgemm (razem)", sum.total_ms() / a.reps, flops, err);
+        report(a, "cusparse", "allocate C + copy", sum.copy_ms / a.reps);
+        report(a, "cusparse", "spgemm (total)", sum.total_ms() / a.reps, flops, err);
 
         cusparseDestroy(handle);
     }
@@ -541,7 +541,7 @@ int main(int argc, char **argv)
         Args a = parse_args(argc, argv);
         const bool from_file = a.matrix == "file";
 
-        // 1. Dane wejściowe: wygenerowane albo wczytane z pliku
+        // 1. Input data: generated or loaded from file
         HostTimer t;
         const CsrMatrix h_A = from_file ? read_csr_txt(a.input_a) : generate(a, a.seed);
         CsrMatrix h_B;
@@ -555,27 +555,27 @@ int main(int argc, char **argv)
         const double input_ms = t.stop_ms();
 
         if (a.op == "spgemm" && h_A.num_cols() != h_B.num_rows())
-            throw std::invalid_argument("SpGEMM: liczba kolumn A musi być równa liczbie wierszy B");
+            throw std::invalid_argument("SpGEMM: number of columns of A must equal number of rows of B");
         if (from_file)
             a.n = h_A.num_rows();
         a.nnz_a = h_A.nnz();
 
         std::cout << (a.op == "spmv" ? "SpMV" : "SpGEMM") << " | ";
         if (a.matrix == "random")
-            std::cout << "losowa " << a.n << "x" << a.n << ", gęstość " << a.density;
+            std::cout << "random " << a.n << "x" << a.n << ", density " << a.density;
         else if (a.matrix == "banded")
-            std::cout << "wstęgowa " << a.n << "x" << a.n << ", szerokość pasma " << a.bandwidth;
+            std::cout << "banded " << a.n << "x" << a.n << ", bandwidth " << a.bandwidth;
         else
-            std::cout << "z pliku " << a.input_a << " (" << h_A.num_rows() << "x"
+            std::cout << "from file " << a.input_a << " (" << h_A.num_rows() << "x"
                       << h_A.num_cols() << ")";
-        std::cout << " | powtórzeń: " << a.reps << "\n  nnz(A) = " << h_A.nnz();
+        std::cout << " | repetitions: " << a.reps << "\n  nnz(A) = " << h_A.nnz();
         if (a.op == "spgemm")
             std::cout << ", nnz(B) = " << h_B.nnz();
         std::cout << "\n";
-        report(a, "cpu", from_file ? "wczytywanie z pliku" : "generowanie macierzy",
+        report(a, "cpu", from_file ? "load from file" : "generate matrices",
                input_ms);
 
-        // 2. Pomiary wybranych implementacji
+        // 2. Benchmark the selected implementations
         CsrMatrix result;
         if (a.op == "spmv")
         {
@@ -587,12 +587,12 @@ int main(int argc, char **argv)
             result = bench_spgemm(a, h_A, h_B);
         }
 
-        // 3. Zapis / wypisanie wyniku
+        // 3. Save / print the result
         if (!a.output.empty())
         {
             HostTimer w;
             write_csr_txt(result, a.output);
-            report(a, "cpu", "zapis wyniku do pliku", w.stop_ms());
+            report(a, "cpu", "write result to file", w.stop_ms());
         }
         if (a.print == "-")
         {
@@ -602,13 +602,13 @@ int main(int argc, char **argv)
         {
             std::ofstream out(a.print);
             if (!out)
-                throw std::runtime_error("Nie można zapisać pliku " + a.print);
+                throw std::runtime_error("Cannot write file " + a.print);
             print_csr(result, out);
         }
     }
     catch (const std::exception &e)
     {
-        std::cerr << "Błąd: " << e.what() << "\n";
+        std::cerr << "Error: " << e.what() << "\n";
         return 1;
     }
     return 0;

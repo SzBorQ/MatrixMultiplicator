@@ -10,7 +10,7 @@ template <class Matrix>
 void require_host(const Matrix &A, const char *fn)
 {
     if (A.memory_space() != MemorySpace::Host)
-        throw std::invalid_argument(std::string(fn) + ": macierz musi być w pamięci Host");
+        throw std::invalid_argument(std::string(fn) + ": matrix must be in Host memory");
 }
 } // namespace
 
@@ -35,7 +35,7 @@ CsrMatrix spgemm_csr_cpu(const CsrMatrix &A, const CsrMatrix &B)
     require_host(A, "spgemm_csr_cpu");
     require_host(B, "spgemm_csr_cpu");
     if (A.num_cols() != B.num_rows())
-        throw std::invalid_argument("spgemm_csr_cpu: niezgodne wymiary macierzy");
+        throw std::invalid_argument("spgemm_csr_cpu: incompatible matrix dimensions");
 
     const int m = A.num_rows();
     const int n = B.num_cols();
@@ -44,7 +44,7 @@ CsrMatrix spgemm_csr_cpu(const CsrMatrix &A, const CsrMatrix &B)
     std::vector<index_t> col_ind;
     std::vector<value_t> values;
 
-    // Gęsty akumulator: marker[j] == i oznacza, że kolumna j wystąpiła już w wierszu i
+    // Dense accumulator: marker[j] == i means column j has already appeared in row i
     std::vector<index_t> marker(n, -1);
     std::vector<value_t> acc(n, 0.0);
     std::vector<index_t> row_cols;

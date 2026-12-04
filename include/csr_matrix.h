@@ -1,16 +1,15 @@
-
 #pragma once
 
 #include "types.h"
 #include <cuda_runtime.h>
 
 /**
- * @brief Klasa RAII zarządzająca macierzą rzadką w formacie CSR (index_t, value_t).
- * Posiada pełną kontrolę nad cyklem życia zaalokowanej pamięci (Host lub Device).
+ * @brief RAII class owning a sparse matrix in CSR format (index_t, value_t).
+ * Fully manages the lifetime of its memory (Host or Device).
  *
- *   row_ptr[num_rows + 1]  początek każdego wiersza w col_ind / values (row_ptr[num_rows] = nnz)
- *   col_ind[nnz]           indeks kolumny każdego niezera (w wierszu rosnąco)
- *   values[nnz]            wartości niezer
+ *   row_ptr[num_rows + 1]  start of each row in col_ind / values (row_ptr[num_rows] = nnz)
+ *   col_ind[nnz]           column index of each nonzero (ascending within a row)
+ *   values[nnz]            nonzero values
  */
 class CsrMatrix
 {
@@ -25,29 +24,29 @@ private:
     value_t *values_ = nullptr;
 
 public:
-    // 1. Konstruktory
+    // 1. Constructors
     CsrMatrix() = default;
     CsrMatrix(int rows, int cols, int nnz, MemorySpace space = MemorySpace::Device);
 
-    // 2. Destruktor (zwalnia pamięć)
+    // 2. Destructor (frees memory)
     ~CsrMatrix();
 
-    // 3. Semantyka przenoszenia (Move constructor & Move assignment)
+    // 3. Move semantics (move constructor & move assignment)
     CsrMatrix(CsrMatrix &&other) noexcept;
     CsrMatrix &operator=(CsrMatrix &&other) noexcept;
 
-    // 4. Blokada niejawnego kopiowania wskaźników (Rule of 5)
+    // 4. No implicit copying of owned pointers (Rule of 5)
     CsrMatrix(const CsrMatrix &) = delete;
     CsrMatrix &operator=(const CsrMatrix &) = delete;
 
-    // 5. Zarządzanie pamięcią
+    // 5. Memory management
     void allocate(int rows, int cols, int nnz, MemorySpace space);
     void free();
 
-    // Głęboka kopia do wskazanej pamięci (Host ↔ Device, także Device → Device)
+    // Deep copy into the given memory space (Host <-> Device, also Device -> Device)
     CsrMatrix to(MemorySpace target_space, cudaStream_t stream = 0) const;
 
-    // 6. Gettery
+    // 6. Accessors
     int num_rows() const { return num_rows_; }
     int num_cols() const { return num_cols_; }
     int nnz() const { return nnz_; }
@@ -62,7 +61,7 @@ public:
     value_t *values() { return values_; }
     const value_t *values() const { return values_; }
 
-    // Generuje lekki widok dla kerneli CUDA
+    // Lightweight non-owning view passed to CUDA kernels
     CsrView view() const
     {
         return CsrView{num_rows_, num_cols_, nnz_, row_ptr_, col_ind_, values_};

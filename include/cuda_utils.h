@@ -5,7 +5,7 @@
 #include <cstdlib>
 #include <chrono>
 
-// Sprawdza wynik wywołania API CUDA; przy błędzie wypisuje miejsce i kończy program.
+// Checks the result of a CUDA API call; on error prints the location and exits.
 #define CHECK_CUDA(call)                                                    \
     do                                                                      \
     {                                                                       \
@@ -19,7 +19,7 @@
         }                                                                   \
     } while (0)
 
-// Wywoływane po uruchomieniu kernela — wykrywa błędy konfiguracji (np. zły rozmiar siatki).
+// Call after a kernel launch — catches launch configuration errors (e.g. invalid grid size).
 #define CHECK_LAST_CUDA_ERROR()                                            \
     do                                                                     \
     {                                                                      \
@@ -33,7 +33,7 @@
         }                                                                  \
     } while (0)
 
-// Pomiar czasu na GPU zdarzeniami CUDA: mierzy pracę w strumieniu między start() i stop()
+// GPU timing with CUDA events: measures stream work between start() and stop()
 struct CudaTimer
 {
     cudaEvent_t start_event, stop_event;
@@ -61,11 +61,11 @@ struct CudaTimer
         cudaEventSynchronize(stop_event);
         float elapsed_ms = 0.0f;
         cudaEventElapsedTime(&elapsed_ms, start_event, stop_event);
-        return elapsed_ms; // zwraca czas w milisekundach
+        return elapsed_ms; // milliseconds
     }
 };
 
-// Pomiar czasu ściennego po stronie CPU
+// Host-side wall-clock timer
 struct HostTimer
 {
     std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
@@ -80,8 +80,8 @@ struct HostTimer
     }
 };
 
-// Pomiar kolejnych etapów algorytmu: lap() synchronizuje strumień i zwraca czas [ms]
-// od poprzedniego lap(). Wyłączony timer nie synchronizuje i zwraca 0.
+// Times consecutive algorithm stages: lap() synchronizes the stream and returns the time [ms]
+// since the previous lap(). A disabled timer does not synchronize and returns 0.
 class StageTimer
 {
 public:

@@ -10,16 +10,16 @@ namespace
 void check_dims(int rows, int cols)
 {
     if (rows < 0 || cols < 0)
-        throw std::invalid_argument("Wymiary macierzy nie mogą być ujemne");
+        throw std::invalid_argument("Matrix dimensions must not be negative");
 }
 
 void check_probability(double p, const char *name)
 {
     if (!(p >= 0.0 && p <= 1.0))
-        throw std::invalid_argument(std::string(name) + " musi należeć do [0, 1]");
+        throw std::invalid_argument(std::string(name) + " must be in [0, 1]");
 }
 
-// Składa CSR na hoście z kolumn i wartości zebranych wierszami.
+// Assembles a host CSR matrix from row-wise collected columns and values.
 CsrMatrix build_host_csr(int rows, int cols, const std::vector<index_t> &row_ptr,
                          const std::vector<index_t> &col_ind,
                          const std::vector<value_t> &values)
@@ -54,11 +54,11 @@ CsrMatrix generate_random_sparse(int rows, int cols, double density,
 
     for (int i = 0; i < rows; ++i)
     {
-        // Liczba niezer w wierszu ~ Binomial(cols, density) — rozkład identyczny jak
-        // przy niezależnym losowaniu każdego elementu, ale bez pętli po wszystkich cols.
+        // Nonzeros per row ~ Binomial(cols, density) — the same distribution as sampling
+        // every entry independently, but without looping over all cols.
         const int k = cols > 0 ? count_dist(rng) : 0;
 
-        // Algorytm Floyda: k różnych kolumn z [0, cols) w O(k).
+        // Floyd's algorithm: k distinct columns from [0, cols) in O(k).
         chosen.clear();
         for (int j = cols - k; j < cols; ++j)
         {
@@ -86,7 +86,7 @@ CsrMatrix generate_banded(int rows, int cols, int lower_bw, int upper_bw,
     check_dims(rows, cols);
     check_probability(band_density, "band_density");
     if (lower_bw < 0 || upper_bw < 0)
-        throw std::invalid_argument("Szerokości pasma nie mogą być ujemne");
+        throw std::invalid_argument("Bandwidths must not be negative");
 
     std::mt19937_64 rng(opts.seed);
     std::uniform_real_distribution<value_t> value_dist(opts.min_value, opts.max_value);

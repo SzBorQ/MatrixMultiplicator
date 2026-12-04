@@ -6,7 +6,7 @@
 
 // ============================================================================
 // SpMV: y = A * x
-// Kernel warp-per-row dla formatu CSR.
+// Warp-per-row kernel for the CSR format.
 // ============================================================================
 
 void spmv_csr(const CsrMatrix& d_A, const value_t* d_x, value_t* d_y, cudaStream_t stream = 0);

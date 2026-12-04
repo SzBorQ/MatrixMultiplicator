@@ -4,13 +4,13 @@
 #include "csr_matrix.h"
 
 // ============================================================================
-// Sekwencyjne (jednowątkowe) implementacje na CPU — wersja porównawcza dla GPU
-// i wynik referencyjny przy sprawdzaniu poprawności.
-// Wszystkie macierze i wektory muszą znajdować się w pamięci Host.
+// Sequential (single-threaded) CPU implementations — a baseline for the GPU
+// versions and the reference result for correctness checks.
+// All matrices and vectors must reside in Host memory.
 // ============================================================================
 
 // SpMV: y = A * x
 void spmv_csr_cpu(const CsrMatrix &A, const value_t *x, value_t *y);
 
-// SpGEMM: C = A * B (algorytm Gustavsona z gęstym akumulatorem, kolumny posortowane)
+// SpGEMM: C = A * B (Gustavson's algorithm with a dense accumulator, sorted columns)
 CsrMatrix spgemm_csr_cpu(const CsrMatrix &A, const CsrMatrix &B);

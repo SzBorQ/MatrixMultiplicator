@@ -10,7 +10,7 @@
 
 namespace
 {
-// Większe macierze są wypisywane jako lista niezer zamiast gęstej tabeli
+// Larger matrices are printed as a list of nonzeros instead of a dense table
 constexpr int DENSE_PRINT_LIMIT = 32;
 
 template <class T>
@@ -18,21 +18,21 @@ std::vector<T> parse_line(std::istream &in, const std::string &what, const std::
 {
     std::string line;
     if (!std::getline(in, line))
-        throw std::runtime_error(path + ": brak linii z " + what);
+        throw std::runtime_error(path + ": missing line with " + what);
     std::istringstream ss(line);
     std::vector<T> out;
     T v{};
     while (ss >> v)
         out.push_back(v);
     if (!ss.eof())
-        throw std::runtime_error(path + ": niepoprawna liczba w linii z " + what);
+        throw std::runtime_error(path + ": invalid number in line with " + what);
     return out;
 }
 
 void require_host(const CsrMatrix &A, const char *fn)
 {
     if (A.memory_space() != MemorySpace::Host)
-        throw std::invalid_argument(std::string(fn) + ": macierz musi być w pamięci Host");
+        throw std::invalid_argument(std::string(fn) + ": matrix must be in Host memory");
 }
 } // namespace
 
@@ -40,12 +40,12 @@ CsrMatrix read_csr_txt(const std::string &path)
 {
     std::ifstream in(path);
     if (!in)
-        throw std::runtime_error("Nie można otworzyć pliku " + path);
+        throw std::runtime_error("Cannot open file " + path);
 
-    const std::vector<long long> dims = parse_line<long long>(in, "wymiarami", path);
+    const std::vector<long long> dims = parse_line<long long>(in, "dimensions", path);
     if (dims.size() != 2 || dims[0] < 0 || dims[1] < 0 ||
         dims[0] > std::numeric_limits<int>::max() || dims[1] > std::numeric_limits<int>::max())
-        throw std::runtime_error(path + ": pierwsza linia musi zawierać <wiersze> <kolumny>");
+        throw std::runtime_error(path + ": first line must contain <rows> <cols>");
     const int rows = static_cast<int>(dims[0]);
     const int cols = static_cast<int>(dims[1]);
 
@@ -55,23 +55,23 @@ CsrMatrix read_csr_txt(const std::string &path)
     const int nnz = static_cast<int>(values.size());
 
     if (row_ptr.size() != static_cast<size_t>(rows) + 1)
-        throw std::runtime_error(path + ": row_ptr musi mieć " + std::to_string(rows + 1) +
-                                 " elementów");
+        throw std::runtime_error(path + ": row_ptr must have " + std::to_string(rows + 1) +
+                                 " elements");
     if (col_ind.size() != values.size())
-        throw std::runtime_error(path + ": col_ind i values muszą mieć tyle samo elementów");
+        throw std::runtime_error(path + ": col_ind and values must have the same number of elements");
     if (row_ptr[0] != 0 || row_ptr[rows] != nnz)
-        throw std::runtime_error(path + ": row_ptr musi zaczynać się od 0 i kończyć na nnz");
+        throw std::runtime_error(path + ": row_ptr must start at 0 and end at nnz");
     for (int i = 0; i < rows; ++i)
         if (row_ptr[i] > row_ptr[i + 1])
-            throw std::runtime_error(path + ": row_ptr musi być niemalejący");
+            throw std::runtime_error(path + ": row_ptr must be non-decreasing");
     for (index_t c : col_ind)
         if (c < 0 || c >= cols)
-            throw std::runtime_error(path + ": indeks kolumny poza zakresem");
+            throw std::runtime_error(path + ": column index out of range");
 
     CsrMatrix A(rows, cols, nnz, MemorySpace::Host);
     std::copy(row_ptr.begin(), row_ptr.end(), A.row_ptr());
 
-    // Kolumny w wierszach rosnąco (wymagane m.in. przez SpGEMM)
+    // Sort columns within rows (required e.g. by SpGEMM)
     std::vector<std::pair<index_t, value_t>> row;
     for (int i = 0; i < rows; ++i)
     {
@@ -94,7 +94,7 @@ void write_csr_txt(const CsrMatrix &A, const std::string &path)
     require_host(A, "write_csr_txt");
     std::ofstream out(path);
     if (!out)
-        throw std::runtime_error("Nie można zapisać pliku " + path);
+        throw std::runtime_error("Cannot write file " + path);
 
     out << A.num_rows() << ' ' << A.num_cols() << '\n';
     out << std::setprecision(std::numeric_limits<value_t>::max_digits10);
@@ -108,7 +108,7 @@ void write_csr_txt(const CsrMatrix &A, const std::string &path)
         out << (p ? " " : "") << A.col_ind()[p];
     out << '\n';
     if (!out)
-        throw std::runtime_error("Błąd zapisu do pliku " + path);
+        throw std::runtime_error("Error writing file " + path);
 }
 
 namespace
@@ -117,7 +117,7 @@ void print_csr_impl(const CsrMatrix &A, std::ostream &out)
 {
     const int rows = A.num_rows();
     const int cols = A.num_cols();
-    out << "Macierz " << rows << " x " << cols << ", nnz = " << A.nnz() << "\n";
+    out << "Matrix " << rows << " x " << cols << ", nnz = " << A.nnz() << "\n";
 
     if (rows <= DENSE_PRINT_LIMIT && cols <= DENSE_PRINT_LIMIT)
     {
@@ -153,7 +153,7 @@ void print_csr_impl(const CsrMatrix &A, std::ostream &out)
     out << std::setprecision(6);
     for (int i = 0; i < rows; ++i)
     {
-        out << "wiersz " << i << ":";
+        out << "row " << i << ":";
         for (int p = A.row_ptr()[i]; p < A.row_ptr()[i + 1]; ++p)
             out << "  [" << A.col_ind()[p] << "] " << A.values()[p];
         out << "\n";

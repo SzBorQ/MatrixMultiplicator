@@ -20,16 +20,16 @@
     } while (0)
 
 // ============================================================================
-// Porównawcze wywołania biblioteki cuSPARSE.
-// Nasze struktury (indeksy int32, wartości value_t, indeksowanie od 0, kolumny
-// posortowane w wierszach) mają dokładnie układ wymagany przez cuSPARSE, więc
-// deskryptory wskazują na te same bufory urządzenia — bez kopiowania danych.
+// cuSPARSE baseline calls.
+// Our layout (int32 indices, value_t values, zero-based indexing, columns sorted
+// within rows) is exactly what cuSPARSE expects, so the descriptors point at the
+// same device buffers — no data is copied.
 // ============================================================================
 
 struct CusparseSpmvTimes
 {
-    double setup_ms = 0.0; // deskryptory + bufor roboczy
-    double spmv_ms = 0.0;  // samo cusparseSpMV
+    double setup_ms = 0.0; // descriptors + workspace buffer
+    double spmv_ms = 0.0;  // cusparseSpMV only
 };
 
 // SpMV: y = A * x
@@ -38,14 +38,14 @@ void cusparse_spmv(cusparseHandle_t handle, const CsrMatrix &d_A, const value_t 
 
 struct CusparseSpgemmTimes
 {
-    double setup_ms = 0.0;           // deskryptory macierzy i operacji
-    double work_estimation_ms = 0.0; // cusparseSpGEMM_workEstimation (+ bufor)
-    double compute_ms = 0.0;         // cusparseSpGEMM_compute (+ bufor)
-    double copy_ms = 0.0;            // alokacja C + cusparseSpGEMM_copy
+    double setup_ms = 0.0;           // matrix and operation descriptors
+    double work_estimation_ms = 0.0; // cusparseSpGEMM_workEstimation (+ buffer)
+    double compute_ms = 0.0;         // cusparseSpGEMM_compute (+ buffer)
+    double copy_ms = 0.0;            // allocate C + cusparseSpGEMM_copy
 
     double total_ms() const { return setup_ms + work_estimation_ms + compute_ms + copy_ms; }
 };
 
-// SpGEMM (CSR): C = A * B; wynik trafia bezpośrednio do CsrMatrix
+// SpGEMM (CSR): C = A * B; the result is written directly into a CsrMatrix
 CsrMatrix cusparse_spgemm(cusparseHandle_t handle, const CsrMatrix &d_A, const CsrMatrix &d_B,
                           CusparseSpgemmTimes *times = nullptr);

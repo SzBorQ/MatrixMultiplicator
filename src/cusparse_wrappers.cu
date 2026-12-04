@@ -4,14 +4,14 @@
 
 namespace
 {
-static_assert(sizeof(index_t) == 4, "cuSPARSE: oczekiwane 32-bitowe indeksy");
+static_assert(sizeof(index_t) == 4, "cuSPARSE: 32-bit indices expected");
 
 constexpr cudaDataType VALUE_TYPE =
     std::is_same<value_t, double>::value ? CUDA_R_64F : CUDA_R_32F;
 constexpr cusparseIndexType_t INDEX_TYPE = CUSPARSE_INDEX_32I;
 constexpr cusparseOperation_t NON_TRANSPOSE = CUSPARSE_OPERATION_NON_TRANSPOSE;
 
-// API cuSPARSE przyjmuje wskaźniki nie-const także dla danych tylko do odczytu
+// The cuSPARSE API takes non-const pointers even for read-only data
 template <class T>
 T *mut(const T *p)
 {
@@ -82,7 +82,7 @@ CsrMatrix cusparse_spgemm(cusparseHandle_t handle, const CsrMatrix &d_A, const C
     const int m = d_A.num_rows();
     const int n = d_B.num_cols();
 
-    // 1. Deskryptory (C bez danych — rozmiar poznamy po fazie compute)
+    // 1. Descriptors (C has no data yet — its size is known after the compute phase)
     cusparseSpMatDescr_t matA = make_descr(d_A);
     cusparseSpMatDescr_t matB = make_descr(d_B);
     cusparseSpMatDescr_t matC = nullptr;
@@ -93,7 +93,7 @@ CsrMatrix cusparse_spgemm(cusparseHandle_t handle, const CsrMatrix &d_A, const C
     if (times)
         times->setup_ms = timer.lap();
 
-    // 2. Szacowanie pracy (dwa wywołania: rozmiar bufora, potem właściwe)
+    // 2. Work estimation (two calls: query buffer size, then the actual call)
     size_t size1 = 0;
     void *buffer1 = nullptr;
     CHECK_CUSPARSE(cusparseSpGEMM_workEstimation(handle, NON_TRANSPOSE, NON_TRANSPOSE, &alpha,
@@ -107,7 +107,7 @@ CsrMatrix cusparse_spgemm(cusparseHandle_t handle, const CsrMatrix &d_A, const C
     if (times)
         times->work_estimation_ms = timer.lap();
 
-    // 3. Obliczenia
+    // 3. Compute
     size_t size2 = 0;
     void *buffer2 = nullptr;
     CHECK_CUSPARSE(cusparseSpGEMM_compute(handle, NON_TRANSPOSE, NON_TRANSPOSE, &alpha, matA,
@@ -121,7 +121,7 @@ CsrMatrix cusparse_spgemm(cusparseHandle_t handle, const CsrMatrix &d_A, const C
     if (times)
         times->compute_ms = timer.lap();
 
-    // 4. Alokacja wyniku w naszym formacie i skopiowanie do niego wyniku cuSPARSE
+    // 4. Allocate the result in our format and copy the cuSPARSE result into it
     int64_t c_rows = 0, c_cols = 0, c_nnz = 0;
     CHECK_CUSPARSE(cusparseSpMatGetSize(matC, &c_rows, &c_cols, &c_nnz));
     CsrMatrix d_C(m, n, static_cast<int>(c_nnz), MemorySpace::Device);
